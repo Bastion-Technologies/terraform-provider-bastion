@@ -2,11 +2,13 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
@@ -95,11 +97,16 @@ func (p *bastionProvider) Configure(ctx context.Context, req provider.ConfigureR
 }
 
 func (p *bastionProvider) DataSources(_ context.Context) []func() datasource.DataSource {
-	return nil
+	return []func() datasource.DataSource{
+		NewIssueFindingsDataSource,
+	}
 }
 
 func (p *bastionProvider) Resources(_ context.Context) []func() resource.Resource {
-	return nil
+	return []func() resource.Resource{
+		NewExcludedDomainResource,
+		NewWebhookResource,
+	}
 }
 
 func valueOrEnv(value types.String, env, fallback string) string {
@@ -123,4 +130,17 @@ func isSecureEndpoint(endpoint string) bool {
 func isLoopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+// Provider data is nil until the provider is configured, which Terraform does after validating.
+func clientFrom(providerData any, diags *diag.Diagnostics) *client.Client {
+	if providerData == nil {
+		return nil
+	}
+
+	c, ok := providerData.(*client.Client)
+	if !ok {
+		diags.AddError("Unexpected provider data", fmt.Sprintf("Expected *client.Client, got %T.", providerData))
+	}
+	return c
 }
