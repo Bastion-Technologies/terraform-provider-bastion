@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,6 +46,10 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	return fmt.Sprintf("Bastion API returned %d: %s", e.StatusCode, e.Message)
+}
+
+func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
+	return c.do(ctx, http.MethodGet, path, query, nil, out)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
@@ -146,6 +151,11 @@ func isRetryable(method string, statusCode int) bool {
 		return true
 	}
 	return statusCode >= http.StatusInternalServerError && method != http.MethodPost
+}
+
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
 }
 
 func (c *Client) retryWait(attempt int, header http.Header) time.Duration {

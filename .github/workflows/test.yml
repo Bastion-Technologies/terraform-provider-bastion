@@ -46,7 +46,29 @@ jobs:
         run: git diff --exit-code -- docs/
 
   test:
-    name: Unit tests
+    name: Unit tests (Terraform ${{ matrix.terraform }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        terraform: ["1.5.7", "1.17.2"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+      - run: go test -race -v -cover ./...
+
+  test-opentofu:
+    name: Unit tests (OpenTofu)
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -57,4 +79,34 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go test -race -v -cover ./...
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - run: TF_ACC_TERRAFORM_PATH="$(command -v tofu)" go test -race -v -cover ./...
+        env:
+          TF_ACC_PROVIDER_HOST: registry.opentofu.org
+
+  acceptance:
+    name: Acceptance tests (dev API)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: acceptance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: go test -v -run '^TestAcc' ./...
+        env:
+          TF_ACC: "1"
+          BASTION_API_KEY: ${{ secrets.BASTION_ACCEPTANCE_API_KEY }}
+          BASTION_ENDPOINT: ${{ vars.BASTION_ACCEPTANCE_ENDPOINT }}
